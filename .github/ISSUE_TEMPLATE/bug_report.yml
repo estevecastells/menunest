@@ -1,0 +1,27 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: input
+    id: setup
+    attributes:
+      label: Mac and macOS version
+      description: "`sysctl -n hw.model` and `sw_vers -productVersion`, and whether the screen has a notch"
+      placeholder: Mac17,9 / 27.2 / notch
+    validations: { required: true }
+  - type: textarea
+    id: items
+    attributes:
+      label: The icons involved
+      description: "The apps whose icons misbehave, and the output of `/Applications/MenuNest.app/Contents/MacOS/MenuNest --scan`"
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Relevant lines from ~/Library/Logs/menunest.log
+      render: text
