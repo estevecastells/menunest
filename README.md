@@ -16,7 +16,7 @@ A small menu bar app for macOS that nests other apps' icons into groups. Click a
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT license"/></a>
 </p>
 
-**Or install in one line** (no password, checksum verified):
+**Or install in one line** (no password; checksum and signature verified):
 
 </div>
 
@@ -52,7 +52,7 @@ Tested on a 14-inch MacBook Pro (with the notch) and on an external 5K display, 
 
 ## Install
 
-On an Apple silicon Mac with macOS 26 or later, run the one-line installer above. It downloads the latest release and checks its checksum, and also its build attestation if you have the GitHub CLI. Then it installs **MenuNest.app** into `/Applications` and opens it. It adds itself to Login Items, so it starts with your Mac.
+On an Apple silicon Mac with macOS 26 or later, run the one-line installer above. It downloads the latest release and checks its checksum and that the app is signed with MenuNest's release certificate, and also its build attestation if you have the GitHub CLI. Then it installs **MenuNest.app** into `/Applications` and opens it. It adds itself to Login Items, so it starts with your Mac.
 
 Or [download the app](https://github.com/estevecastells/menunest/releases/latest/download/MenuNest-macos-arm64.zip), unzip it and move it to Applications. It is signed but not notarized, so the first time macOS may refuse to open it: go to **System Settings → Privacy & Security** and click **Open Anyway**.
 

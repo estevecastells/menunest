@@ -55,4 +55,4 @@ Installed apps only accept a release signed by a key in `UpdateConfig.publicKeys
 2. Put the new public key first in `UpdateConfig.publicKeys`, keeping the current one after it, and release as usual. That release is still signed with the current secret.
 3. Once it's published, replace the `UPDATE_SIGNING_KEY` secret with the new private key. Later releases are signed with it, and the old public key can be dropped from the list.
 
-Replacing the code signing certificate makes macOS ask for both permissions once more, after the update that brings it.
+Replacing the code signing certificate makes macOS ask for both permissions once more, after the update that brings it. Update `cert_sha1` in `scripts/get.sh` to the new certificate's SHA-1 (`security find-certificate -c "MenuNest Release Signing" -Z`) in the same release, or the installer refuses it.
