@@ -37,8 +37,13 @@ jobs:
       - name: Smoke-test the package
         run: |
           mkdir -p /tmp/smoke && ditto -x -k dist/MenuNest-macos-arm64.zip /tmp/smoke
-          out="$(/tmp/smoke/MenuNest.app/Contents/MacOS/MenuNest --scan || true)"
-          case "$out" in "needs Accessibility access"*) ;; *) echo "unexpected: $out" >&2; exit 1 ;; esac
+          # The binary must start and scan. Runners may or may not have Accessibility granted:
+          # without it the scan says so and exits 1, with it it lists the menu bar and exits 0.
+          if out="$(/tmp/smoke/MenuNest.app/Contents/MacOS/MenuNest --scan 2>&1)"; then
+            [[ -n "$out" ]] || { echo "the scan listed nothing" >&2; exit 1; }
+          else
+            case "$out" in "needs Accessibility access"*) ;; *) echo "unexpected: $out" >&2; exit 1 ;; esac
+          fi
           bash -n scripts/get.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
