@@ -104,6 +104,15 @@ When MenuNest quits or crashes, macOS ends the assessment mode and every icon co
 - **The menu bar order.** On macOS 27 MenuNest can't write the order of the icons left in the menu bar directly. **Apply to Menu Bar** moves them with ⌘-drags, which takes over the pointer for a moment. The order inside groups is MenuNest's own and always applies.
 - **Opening a hidden icon takes a second or so**, the time MenuBarAgent takes to draw it again. The pointer moves up to the icon to click it.
 
+## More open-source macOS apps
+
+- **[MacBrightness](https://github.com/estevecastells/macbrightness)** — External monitor brightness over DDC/CI from the menu bar and brightness keys (BetterDisplay alternative)
+- **[MacDimScreen](https://github.com/estevecastells/macdimscreen)** — Warm and dim your Mac screen after sunset, including on M5 Macs (f.lux alternative)
+- **[MacFanOptimizer](https://github.com/estevecastells/macfanoptimizer)** — Automatic, temperature-driven fan control for Apple Silicon MacBooks (Macs Fan Control alternative)
+- **[WebcamBright](https://github.com/estevecastells/webcam-bright)** — Auto exposure for your face instead of the window behind you on USB webcams
+- **[MacDetour](https://github.com/estevecastells/macdetour)** — Menu bar switch that routes only blocked IPs through your own SSH tunnel
+- **[Vroom](https://github.com/estevecastells/vroom)** — Record screen, camera and mic to your own Cloudflare R2 with instant share links (Loom alternative)
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
