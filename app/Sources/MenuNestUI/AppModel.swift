@@ -114,9 +114,13 @@ public final class AppModel {
             if let group = initial.groups.first?.id {
                 // What macOS already hid behind its » button starts in the group, and apps
                 // installed later go straight into it, out of the crowded menu bar.
-                for f in movable where f.inOverflow { initial.place(f.item.id, inGroup: group, at: .max) }
+                for f in movable where f.inOverflow {
+                    initial.place(f.item.id, inGroup: group, at: .max)
+                    initial.keepAppTogether(f.item.id)
+                }
                 initial.newItemsGroup = group
             }
+            initial.normalize()
             layout = initial
             layout.save()
             controls?.sync(with: layout)
@@ -241,6 +245,7 @@ public final class AppModel {
         layout = updated
         layout.save()
         controls?.sync(with: layout)
+        if let open = bar.openGroup, layout.group(open) == nil { bar.close(notify: false) }
         arrangeStatus = nil
         let visible = found.filter { newlyHidden.contains($0.item.id) }
         Task { [weak self] in

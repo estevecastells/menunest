@@ -313,10 +313,20 @@ private struct ChipView: View {
         switch chip.kind {
         case let .item(id):
             if strip != .bar {
-                Button("Move to the Menu Bar") { model.edit { $0.place(id, inBarAt: $0.bar.count) } }
+                Button("Move to the Menu Bar") {
+                    model.edit {
+                        $0.place(id, inBarAt: $0.bar.count)
+                        $0.keepAppTogether(id)
+                    }
+                }
             }
             ForEach(model.layout.groups.filter { strip != .group($0.id) }) { group in
-                Button("Nest in \(group.name)") { model.edit { $0.place(id, inGroup: group.id, at: Int.max) } }
+                Button("Nest in \(group.name)") {
+                    model.edit {
+                        $0.place(id, inGroup: group.id, at: Int.max)
+                        $0.keepAppTogether(id)
+                    }
+                }
             }
             if model.items[id] == nil {
                 Divider()
