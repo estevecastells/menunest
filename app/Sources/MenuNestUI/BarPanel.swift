@@ -33,16 +33,19 @@ final class BarPanel {
 
     var isOpen: Bool { panel?.isVisible == true }
 
-    /// `anchorX` is the group icon's centre in global top-left coordinates when known; otherwise
-    /// the bar opens at the pointer, which is on the icon just clicked.
-    func show(group: ItemGroup, rows: [[BarCell]], anchorX: CGFloat?, under button: NSStatusBarButton) {
+    /// `anchorFrame` is the group icon's frame in Core Graphics global top-left coordinates when
+    /// known; when it isn't on the clicked display (or isn't known), the bar opens at the pointer,
+    /// which is on the icon just clicked.
+    func show(group: ItemGroup, rows: [[BarCell]], anchorFrame: CGRect?, under button: NSStatusBarButton) {
         close(notify: false)
         let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+        let screens = NSScreen.screens
+        let geometries = screens.map(ScreenGeometry.init)
+        let screenIndex = ScreenGeometry.screenIndex(containingAppKitPoint: mouse, in: geometries)
+            ?? NSScreen.main.flatMap { main in screens.firstIndex(where: { $0 === main }) }
+        let screen = screenIndex.map { screens[$0] } ?? NSScreen.main
         // AppKit coordinates (bottom-left origin) for the panel.
-        let centerX = anchorX.map { $0 } ?? mouse.x
         let menuBarBottom = (screen?.frame.maxY ?? mouse.y) - NSStatusBar.system.thickness - Self.menuBarExtra(screen)
-        let anchor = NSRect(x: centerX - 10, y: menuBarBottom, width: 20, height: 0)
 
         let host = NSHostingView(rootView: BarView(name: group.name, rows: rows) { [weak self] id in
             self?.close(notify: true)
@@ -77,10 +80,14 @@ final class BarPanel {
         panel.contentView = effect
 
         // Centred under the icon, just below the menu bar, kept on the screen.
-        var origin = NSPoint(x: anchor.midX - size.width / 2, y: anchor.minY - 6 - size.height)
-        if let visible = screen?.frame {
-            origin.x = min(max(origin.x, visible.minX + 6), visible.maxX - size.width - 6)
-        }
+        let origin = ScreenGeometry.panelOrigin(
+            size: size,
+            anchorFrame: anchorFrame,
+            mouse: mouse,
+            menuBarBottom: menuBarBottom,
+            in: geometries,
+            screenIndex: screenIndex
+        )
         panel.setFrameOrigin(origin)
         _ = button
         panel.orderFrontRegardless()
@@ -88,16 +95,16 @@ final class BarPanel {
         openGroup = group.id
 
         // Close on a click anywhere else, or on Escape.
-        monitors.append(NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown], handler: { [weak self] _ in
             MainActor.assumeIsolated { self?.close(notify: true) }
-        } as Any)
-        monitors.append(NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+        }) { monitors.append(monitor) }
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown], handler: { [weak self] event in
             if event.keyCode == 53 { self?.close(notify: true); return nil }
             return event
-        } as Any)
-        monitors.append(NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+        }) { monitors.append(monitor) }
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown], handler: { [weak self] event in
             if event.keyCode == 53 { MainActor.assumeIsolated { self?.close(notify: true) } }
-        } as Any)
+        }) { monitors.append(monitor) }
     }
 
     /// Screens with a camera housing have a taller menu bar than `NSStatusBar.thickness`.

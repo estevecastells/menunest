@@ -36,6 +36,93 @@ extension MenuLayout {
     }
 }
 
+/// Screen bounds and camera-housing areas in AppKit global coordinates (bottom-left origin),
+/// mirroring `NSScreen`.
+public struct ScreenGeometry: Equatable, Sendable {
+    public var frame: CGRect
+    public var visibleFrame: CGRect
+    public var auxiliaryTopLeftArea: CGRect?
+    public var auxiliaryTopRightArea: CGRect?
+
+    public init(
+        frame: CGRect,
+        visibleFrame: CGRect? = nil,
+        auxiliaryTopLeftArea: CGRect? = nil,
+        auxiliaryTopRightArea: CGRect? = nil
+    ) {
+        self.frame = frame
+        self.visibleFrame = visibleFrame ?? frame
+        self.auxiliaryTopLeftArea = auxiliaryTopLeftArea
+        self.auxiliaryTopRightArea = auxiliaryTopRightArea
+    }
+
+    public init(_ screen: NSScreen) {
+        self.init(
+            frame: screen.frame,
+            visibleFrame: screen.visibleFrame,
+            auxiliaryTopLeftArea: screen.auxiliaryTopLeftArea,
+            auxiliaryTopRightArea: screen.auxiliaryTopRightArea
+        )
+    }
+
+    /// Screen bounds converted to Core Graphics global coordinates (top-left origin of the primary screen).
+    public func cgFrame(primaryTop: CGFloat) -> CGRect {
+        CGRect(x: frame.minX, y: primaryTop - frame.maxY, width: frame.width, height: frame.height)
+    }
+
+    /// Index of the screen containing `frame`'s centre (Core Graphics top-left coordinates).
+    public static func screenIndex(containingCGFrame frame: CGRect, in screens: [ScreenGeometry]) -> Int? {
+        guard !frame.isNull, !frame.isInfinite, frame.minX.isFinite, frame.minY.isFinite,
+              frame.width.isFinite, frame.height.isFinite, frame.width > 0, frame.height > 0,
+              let top = screens.first?.frame.maxY else { return nil }
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        return screens.firstIndex { $0.cgFrame(primaryTop: top).contains(point) }
+    }
+
+    /// Index of the screen containing `point` in AppKit global coordinates (inclusive of top/right edges).
+    public static func screenIndex(containingAppKitPoint point: CGPoint, in screens: [ScreenGeometry]) -> Int? {
+        guard point.x.isFinite, point.y.isFinite else { return nil }
+        if let exact = screens.firstIndex(where: { !$0.frame.isNull && !$0.frame.isEmpty && $0.frame.contains(point) }) { return exact }
+        return screens.firstIndex {
+            !$0.frame.isNull && !$0.frame.isEmpty
+                && ($0.frame.minX...$0.frame.maxX).contains(point.x)
+                && ($0.frame.minY...$0.frame.maxY).contains(point.y)
+        }
+    }
+
+    /// Where a drop-down bar of `size` should open in AppKit global coordinates (bottom-left
+    /// origin): centred under `anchorFrame` (Core Graphics top-left coordinates) when it lies on
+    /// the clicked screen, otherwise centred at `mouse.x`, and clamped to the screen's visible
+    /// frame.
+    public static func panelOrigin(
+        size: CGSize,
+        anchorFrame: CGRect?,
+        mouse: CGPoint,
+        menuBarBottom: CGFloat,
+        in screens: [ScreenGeometry],
+        screenIndex: Int?,
+        margin: CGFloat = 6
+    ) -> CGPoint {
+        let centerX: CGFloat
+        if let anchorFrame, let screenIndex,
+           Self.screenIndex(containingCGFrame: anchorFrame, in: screens) == screenIndex {
+            centerX = anchorFrame.midX
+        } else {
+            centerX = mouse.x
+        }
+        var x = centerX - size.width / 2
+        if let screenIndex, screens.indices.contains(screenIndex) {
+            let visible = screens[screenIndex].visibleFrame
+            let minX = visible.minX + margin
+            let maxX = visible.maxX - size.width - margin
+            // Clamp against the right edge first, then the left, so a bar wider than the screen
+            // stays anchored at the left margin instead of overflowing onto an adjacent display.
+            x = max(minX, min(x, maxX))
+        }
+        return CGPoint(x: x, y: menuBarBottom - margin - size.height)
+    }
+}
+
 /// Moves menu bar items until their order matches a layout.
 ///
 /// Only items on the screen can be dragged: ones under the notch or in macOS's overflow are
@@ -62,17 +149,27 @@ public final class Arranger: @unchecked Sendable {
 
     /// Where an item can be grabbed: on a screen, not under the camera housing (the notch).
     public static func reachable(_ frame: CGRect) -> Bool {
+        reachable(frame, on: NSScreen.screens.map(ScreenGeometry.init))
+    }
+
+    /// Pure version of `reachable(_:)` for a given screen layout (primary screen first).
+    public static func reachable(_ frame: CGRect, on screens: [ScreenGeometry]) -> Bool {
+        guard !frame.isNull, !frame.isInfinite,
+              frame.minX.isFinite, frame.minY.isFinite,
+              frame.width.isFinite, frame.height.isFinite,
+              frame.width > 0, frame.height > 0,
+              let top = screens.first?.frame.maxY else { return false }
         let point = CGPoint(x: frame.midX, y: frame.midY)
-        for screen in NSScreen.screens {
-            let f = screen.frame
+        for screen in screens {
             // NSScreen is bottom-left based; the menu bar is at the top of the primary screen space.
-            let top = NSScreen.screens.first?.frame.maxY ?? f.maxY
-            let global = CGRect(x: f.minX, y: top - f.maxY, width: f.width, height: f.height)
+            let global = screen.cgFrame(primaryTop: top)
             guard global.insetBy(dx: 1, dy: 0).contains(point) else { continue }
-            if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
-                // The notch is the gap between the two areas beside it.
-                let notch = (f.minX + left.maxX)...(f.minX + right.minX)
-                if notch.overlaps(frame.minX...frame.maxX) { return false }
+            if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea,
+               !left.isNull, !right.isNull, !left.isEmpty, !right.isEmpty,
+               left.maxX < right.minX {
+                // Both auxiliary areas are already in global screen coordinates (same X axis as CG).
+                // Use strict overlap so an unobscured item flush beside the notch stays reachable.
+                if frame.maxX > left.maxX && frame.minX < right.minX { return false }
             }
             return true
         }

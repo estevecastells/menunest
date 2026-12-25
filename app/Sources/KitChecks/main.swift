@@ -273,5 +273,133 @@ do {
     check(!Capture.settled(glyph, moved), "picture: an icon sliding past has not settled")
 }
 
+// MARK: Multi-display and notch geometry
+
+do {
+    // Primary 5K display (no notch) on the left; notched 14-inch MacBook Pro to its right.
+    // NSScreen.auxiliaryTopLeftArea / auxiliaryTopRightArea are in global AppKit coordinates.
+    let external = ScreenGeometry(frame: CGRect(x: 0, y: 0, width: 2560, height: 1440))
+    let mbpRight = ScreenGeometry(
+        frame: CGRect(x: 2560, y: 458, width: 1512, height: 982),
+        auxiliaryTopLeftArea: CGRect(x: 2560, y: 1402, width: 666, height: 38),
+        auxiliaryTopRightArea: CGRect(x: 3406, y: 1402, width: 666, height: 38)
+    )
+    let screensRight = [external, mbpRight]
+    check(Arranger.reachable(CGRect(x: 3500, y: 7, width: 24, height: 24), on: screensRight),
+          "geometry: icon to the right of the notch on a secondary display is reachable")
+    check(!Arranger.reachable(CGRect(x: 3300, y: 7, width: 24, height: 24), on: screensRight),
+          "geometry: icon under the notch on a secondary display (minX > 0) is unreachable")
+    check(!Arranger.reachable(CGRect(x: 3400, y: 7, width: 24, height: 24), on: screensRight),
+          "geometry: icon partially overlapping the notch on a secondary display is unreachable")
+    check(Arranger.reachable(CGRect(x: 3406, y: 7, width: 24, height: 24), on: screensRight),
+          "geometry: icon sitting flush against the right edge of the notch stays reachable")
+    check(Arranger.reachable(CGRect(x: 3202, y: 7, width: 24, height: 24), on: screensRight),
+          "geometry: icon sitting flush against the left edge of the notch stays reachable")
+
+    // Notched MacBook Pro placed to the left of the primary display (negative global minX).
+    let mbpLeft = ScreenGeometry(
+        frame: CGRect(x: -1512, y: 458, width: 1512, height: 982),
+        auxiliaryTopLeftArea: CGRect(x: -1512, y: 1402, width: 666, height: 38),
+        auxiliaryTopRightArea: CGRect(x: -666, y: 1402, width: 666, height: 38)
+    )
+    let screensLeft = [external, mbpLeft]
+    check(!Arranger.reachable(CGRect(x: -760, y: 7, width: 24, height: 24), on: screensLeft),
+          "geometry: icon under the notch on a secondary display (minX < 0) is unreachable")
+    check(Arranger.reachable(CGRect(x: -500, y: 7, width: 24, height: 24), on: screensLeft),
+          "geometry: icon beside the notch on a secondary display (minX < 0) is reachable")
+
+    // Primary notched 14-inch MacBook Pro (minX == 0): flush items beside the notch stay reachable.
+    let mbpPrimary = ScreenGeometry(
+        frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+        auxiliaryTopLeftArea: CGRect(x: 0, y: 944, width: 666, height: 38),
+        auxiliaryTopRightArea: CGRect(x: 846, y: 944, width: 666, height: 38)
+    )
+    check(!Arranger.reachable(CGRect(x: 740, y: 7, width: 24, height: 24), on: [mbpPrimary]),
+          "geometry: icon under the notch on the primary display is unreachable")
+    check(Arranger.reachable(CGRect(x: 846, y: 7, width: 24, height: 24), on: [mbpPrimary]),
+          "geometry: icon flush at right.minX on primary display stays reachable")
+    check(Arranger.reachable(CGRect(x: 642, y: 7, width: 24, height: 24), on: [mbpPrimary]),
+          "geometry: icon flush at left.maxX on primary display stays reachable")
+
+    // Degenerate frames and inverted/empty auxiliary areas must never trap or misreport.
+    check(!Arranger.reachable(CGRect(x: 100, y: 7, width: 0, height: 24), on: screensRight),
+          "geometry: zero-width frame is unreachable")
+    check(!Arranger.reachable(.null, on: screensRight), "geometry: null frame is unreachable")
+    let invertedAux = ScreenGeometry(
+        frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+        auxiliaryTopLeftArea: CGRect(x: 0, y: 944, width: 900, height: 38),
+        auxiliaryTopRightArea: CGRect(x: 700, y: 944, width: 812, height: 38)
+    )
+    check(Arranger.reachable(CGRect(x: 750, y: 7, width: 24, height: 24), on: [invertedAux]),
+          "geometry: overlapping auxiliary areas don't trap or reject valid frames")
+    let touchingAux = ScreenGeometry(
+        frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+        auxiliaryTopLeftArea: CGRect(x: 0, y: 944, width: 756, height: 38),
+        auxiliaryTopRightArea: CGRect(x: 756, y: 944, width: 756, height: 38)
+    )
+    check(Arranger.reachable(CGRect(x: 744, y: 7, width: 24, height: 24), on: [touchingAux]),
+          "geometry: touching auxiliary areas with no notch gap keep items reachable")
+
+    // Drop-down bar positioning across displays and wide-bar clamping.
+    let anchorOnPrimary = CGRect(x: 1200, y: 7, width: 24, height: 24)
+    let originOnSecondary = ScreenGeometry.panelOrigin(
+        size: CGSize(width: 240, height: 40),
+        anchorFrame: anchorOnPrimary,
+        mouse: CGPoint(x: 3800, y: 1420),
+        menuBarBottom: 1402,
+        in: screensRight,
+        screenIndex: 1
+    )
+    check(originOnSecondary.x == 3680,
+          "geometry: bar opened on secondary display anchors at click, not primary icon (\(originOnSecondary.x))")
+
+    let originOnPrimary = ScreenGeometry.panelOrigin(
+        size: CGSize(width: 240, height: 40),
+        anchorFrame: anchorOnPrimary,
+        mouse: CGPoint(x: 500, y: 500),
+        menuBarBottom: 1416,
+        in: screensRight,
+        screenIndex: 0
+    )
+    check(originOnPrimary.x == 1092,
+          "geometry: bar opened on the icon's own display centres under anchorFrame (\(originOnPrimary.x))")
+
+    // Vertically stacked displays: same X range, different Y — anchor on lower display must not hijack upper display.
+    let upper = ScreenGeometry(frame: CGRect(x: 0, y: 982, width: 2560, height: 1440))
+    let lower = ScreenGeometry(frame: CGRect(x: 0, y: 0, width: 1512, height: 982))
+    let stacked = [lower, upper]
+    let anchorOnLower = CGRect(x: 1200, y: 7, width: 24, height: 24)
+    let originOnUpper = ScreenGeometry.panelOrigin(
+        size: CGSize(width: 200, height: 40),
+        anchorFrame: anchorOnLower,
+        mouse: CGPoint(x: 2200, y: 2410),
+        menuBarBottom: 2398,
+        in: stacked,
+        screenIndex: 1
+    )
+    check(originOnUpper.x == 2100,
+          "geometry: vertically stacked displays don't reuse another display's X anchor (\(originOnUpper.x))")
+
+    // Wide bar exceeding screen width stays pinned to the left margin instead of overflowing left.
+    let narrow = ScreenGeometry(
+        frame: CGRect(x: 2560, y: 0, width: 800, height: 600),
+        visibleFrame: CGRect(x: 2620, y: 0, width: 740, height: 576)
+    )
+    let wideOrigin = ScreenGeometry.panelOrigin(
+        size: CGSize(width: 900, height: 40),
+        anchorFrame: nil,
+        mouse: CGPoint(x: 3000, y: 590),
+        menuBarBottom: 576,
+        in: [external, narrow],
+        screenIndex: 1
+    )
+    check(wideOrigin.x == 2626,
+          "geometry: bar wider than visibleFrame pins to visibleFrame.minX + margin (\(wideOrigin.x))")
+
+    // Top-edge click (mouse.y == frame.maxY) still matches the clicked screen.
+    check(ScreenGeometry.screenIndex(containingAppKitPoint: CGPoint(x: 3800, y: 1440), in: screensRight) == 1,
+          "geometry: top-edge click at frame.maxY resolves to that screen")
+}
+
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
