@@ -19,16 +19,19 @@ public enum MovePlan {
 
     /// `current` and `wanted` are left to right. Elements of `current` that `wanted` doesn't
     /// mention stay where they are; elements of `wanted` that aren't present are skipped.
+    /// Duplicate elements in either list keep their first occurrence.
     public static func moves<T: Hashable>(from current: [T], to wanted: [T]) -> [Move<T>] {
-        let present = Set(current)
-        let want = wanted.filter { present.contains($0) }
+        var seenCurrent = Set<T>()
+        let uniqueCurrent = current.filter { seenCurrent.insert($0).inserted }
+        var seenWanted = Set<T>()
+        let want = wanted.filter { seenCurrent.contains($0) && seenWanted.insert($0).inserted }
         guard want.count > 1 else { return [] }
         let rank = Dictionary(uniqueKeysWithValues: want.enumerated().map { ($1, $0) })
         // The current order of the wanted elements, as ranks in the wanted order.
-        let ranks = current.compactMap { rank[$0] }
+        let ranks = uniqueCurrent.compactMap { rank[$0] }
         let keep = Set(longestIncreasingSubsequence(ranks).map { want[$0] })
 
-        var order = current.filter { rank[$0] != nil }
+        var order = uniqueCurrent.filter { rank[$0] != nil }
         var placed = keep
         var moves: [Move<T>] = []
         for i in stride(from: want.count - 1, through: 0, by: -1) {
@@ -57,11 +60,11 @@ public enum MovePlan {
         case let .leftOf(item, anchor):
             guard item != anchor, order.contains(anchor) else { return }
             order.removeAll { $0 == item }
-            order.insert(item, at: order.firstIndex(of: anchor)!)
+            if let i = order.firstIndex(of: anchor) { order.insert(item, at: i) }
         case let .rightOf(item, anchor):
             guard item != anchor, order.contains(anchor) else { return }
             order.removeAll { $0 == item }
-            order.insert(item, at: order.firstIndex(of: anchor)! + 1)
+            if let i = order.firstIndex(of: anchor) { order.insert(item, at: i + 1) }
         }
     }
 

@@ -229,36 +229,71 @@ public struct MenuLayout: Hashable, Codable, Sendable {
 
     // MARK: Keeping it consistent
 
-    /// Add items the layout doesn't know yet: into `newItemsGroup`, else into the menu bar right
-    /// before the first group icon (where an app's new item would appear on its own). Returns the
-    /// items added.
+    /// Add items the layout doesn't know yet. Because macOS hides per app, a new item whose app
+    /// already has an item in the layout joins its sibling (in the menu bar or that group). Items
+    /// from new apps go into `newItemsGroup`, else into the menu bar right before the first group
+    /// icon (where an app's new item would appear on its own). Returns the items added.
     @discardableResult
     public mutating func adopt(_ present: [ItemID]) -> [ItemID] {
-        let new = present.filter { !contains($0) }
-        guard !new.isEmpty else { return [] }
+        var added: [ItemID] = []
+        var brandNew: [ItemID] = []
+        var seen = Set(allItems)
+        for id in present {
+            guard seen.insert(id).inserted else { continue }
+            added.append(id)
+            if let g = groups.firstIndex(where: { $0.slots.contains { $0.item?.bundleID == id.bundleID } }),
+               let last = groups[g].slots.lastIndex(where: { $0.item?.bundleID == id.bundleID }) {
+                groups[g].slots.insert(.item(id), at: last + 1)
+            } else if let last = bar.lastIndex(where: {
+                if case let .item(existing) = $0 { existing.bundleID == id.bundleID } else { false }
+            }) {
+                bar.insert(.item(id), at: last + 1)
+            } else {
+                brandNew.append(id)
+            }
+        }
+        guard !brandNew.isEmpty else { return added }
         if let gid = newItemsGroup, let g = groupIndex(gid) {
-            groups[g].slots.append(contentsOf: new.map(GroupSlot.item))
+            groups[g].slots.append(contentsOf: brandNew.map(GroupSlot.item))
         } else {
             let at = bar.firstIndex { if case .group = $0 { return true } else { return false } } ?? bar.count
-            bar.insert(contentsOf: new.map(BarSlot.item), at: at)
+            bar.insert(contentsOf: brandNew.map(BarSlot.item), at: at)
         }
-        return new
+        return added
     }
 
     /// Fix anything inconsistent: an item in two places, a group icon without a group or a group
-    /// without an icon, separators or row breaks side by side (a row break wins over a separator
-    /// next to it). (One at the end of a group is kept while editing; the group's bar leaves it out.)
+    /// without an icon, duplicate divider IDs, separators or row breaks side by side (a row break
+    /// wins over a separator next to it), or an app's items split across the menu bar and groups.
+    /// (One at the end of a group is kept while editing; the group's bar leaves it out.)
     public mutating func normalize() {
         var seen = Set<ItemID>()
+        var seenDividers = Set<UUID>()
         bar = bar.filter { slot in
-            if case let .item(id) = slot { return seen.insert(id).inserted }
-            return true
+            switch slot {
+            case let .item(id): return seen.insert(id).inserted
+            case let .separator(id): return seenDividers.insert(id).inserted
+            case .group: return true
+            }
         }
         for g in groups.indices {
             groups[g].slots = groups[g].slots.filter { slot in
-                if case let .item(id) = slot { return seen.insert(id).inserted }
-                return true
+                switch slot {
+                case let .item(id): return seen.insert(id).inserted
+                case let .separator(id), let .rowBreak(id): return seenDividers.insert(id).inserted
+                }
             }
+        }
+        // macOS hides per app, so any app with a nested item is hidden whole: reunite any split
+        // siblings into the first group holding that app so none are stranded in the menu bar.
+        var nestedBundleIDs = Set<String>()
+        for g in groups.indices {
+            let groupItems = groups[g].items
+            for item in groupItems where nestedBundleIDs.insert(item.bundleID).inserted {
+                keepAppTogether(item)
+            }
+        }
+        for g in groups.indices {
             groups[g].slots = Self.collapsedDividers(groups[g].slots)
         }
         let ids = Set(groups.map(\.id))

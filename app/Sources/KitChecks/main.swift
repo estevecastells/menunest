@@ -127,6 +127,56 @@ do {
     check(layout.group(g)?.items == [], "together: the group is left empty")
     layout.keepAppTogether(dropbox)
     check(layout.barItems == [dropbox, slackHuddle, slack, onePassword], "together: an app with one item changes nothing")
+
+    // Adopting a new icon for an app already in the menu bar keeps it in the menu bar instead of
+    // sending it to newItemsGroup (which would hide the whole app).
+    layout.newItemsGroup = g
+    let slackCall = ItemID(bundleID: slack.bundleID, name: "call")
+    let adoptedBar = layout.adopt([slackCall, slackCall])
+    check(adoptedBar == [slackCall], "adopt: duplicate entries in present are adopted once")
+    check(layout.barItems == [dropbox, slackHuddle, slack, slackCall, onePassword],
+          "adopt: new sibling of a visible app joins it in the menu bar, not newItemsGroup")
+    check(layout.group(g)?.items == [], "adopt: newItemsGroup stays empty when sibling is in the bar")
+
+    // Adopting a new icon for an app already nested in a group joins that group, not the bar or another group.
+    let work = layout.addGroup(name: "Work", symbol: "briefcase")
+    layout.place(slack, inGroup: work, at: 0)
+    layout.keepAppTogether(slack)
+    let slackScreen = ItemID(bundleID: slack.bundleID, name: "screen")
+    let adoptedNested = layout.adopt([slackScreen])
+    check(adoptedNested == [slackScreen], "adopt: returns newly adopted nested sibling")
+    check(layout.group(work)?.items == [slack, slackHuddle, slackCall, slackScreen],
+          "adopt: new sibling of a nested app joins its existing group")
+    check(layout.group(g)?.items == [], "adopt: newItemsGroup does not steal a sibling from another group")
+
+    // normalize() heals a layout where an app was split between the menu bar and a group, or across groups,
+    // and drops non-adjacent duplicate divider IDs.
+    let dupSep = UUID()
+    let g1 = UUID(), g2 = UUID()
+    var split = MenuLayout(
+        bar: [.item(slack), .separator(dupSep), .item(dropbox), .separator(dupSep), .group(g1), .group(g2)],
+        groups: [
+            ItemGroup(id: g1, name: "G1", slots: [.item(slackHuddle)]),
+            ItemGroup(id: g2, name: "G2", slots: [.item(slackCall)]),
+        ]
+    )
+    split.normalize()
+    check(split.barItems == [dropbox], "normalize: split app's bar item reunites with its nested siblings")
+    check(split.group(g1)?.items == [slackHuddle, slack, slackCall],
+          "normalize: all siblings of a split app reunite in the first group holding it")
+    check(split.group(g2)?.items == [], "normalize: secondary group no longer holds a split sibling")
+    check(split.bar.filter { $0 == .separator(dupSep) }.count == 1,
+          "normalize: non-adjacent duplicate separator UUIDs are deduplicated")
+
+    // normalize() leaves siblings already in the same group (and dividers between them) untouched.
+    let innerSep = UUID()
+    var sameGroup = MenuLayout(
+        bar: [.group(g1)],
+        groups: [ItemGroup(id: g1, name: "G1", slots: [.item(slack), .separator(innerSep), .item(slackHuddle)])]
+    )
+    sameGroup.normalize()
+    check(sameGroup.group(g1)?.slots == [.item(slack), .separator(innerSep), .item(slackHuddle)],
+          "normalize: preserves order and separator when an app's items are already in one group")
 }
 
 // MARK: Move planning
@@ -150,6 +200,15 @@ do {
     let mixed = planned(["X", "A", "Y", "B", "C"], ["C", "A", "B"])
     check(mixed.order.filter { $0 != "X" && $0 != "Y" } == ["C", "A", "B"] && mixed.moves == 1, "plan: unknown items are left alone")
     check(planned(["A", "B"], ["B", "Z", "A"]).order == ["B", "A"], "plan: missing wanted items are skipped")
+
+    // Duplicate items in current must not trick LIS into skipping required moves.
+    let dupCurrent = MovePlan.moves(from: ["A", "B", "A"], to: ["B", "A"])
+    check(dupCurrent.count == 1, "plan: duplicate item in current still plans the needed move (\(dupCurrent))")
+    // Duplicate items in wanted must not trap in Dictionary(uniqueKeysWithValues:).
+    let dupWanted = MovePlan.moves(from: ["A", "B", "C"], to: ["C", "A", "C", "B"])
+    var dupOrder = ["A", "B", "C"]
+    for m in dupWanted { MovePlan.apply(m, to: &dupOrder) }
+    check(dupOrder == ["C", "A", "B"], "plan: duplicate item in wanted is deduplicated without crashing (\(dupOrder))")
 
     // Many random shuffles: the plan always reaches the wanted order, never in more moves than items.
     var rng = SystemRandomNumberGenerator()
