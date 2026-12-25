@@ -365,10 +365,10 @@ public final class AppModel {
                 }
             }
         }
-        // The icon's window isn't a real one since macOS 26: anchor the bar at the pointer, which
-        // is on the icon that was just clicked.
+        // The icon's window isn't a real one since macOS 26: anchor under the icon when it's on
+        // the clicked display, otherwise at the pointer.
         let ownFrame = found.first { $0.ownIdentifier == OwnName.group(id) }?.currentFrame()
-        bar.show(group: group, rows: rows, anchorX: ownFrame?.midX, under: button)
+        bar.show(group: group, rows: rows, anchorFrame: ownFrame, under: button)
     }
 
     private static func small(_ icon: NSImage) -> NSImage {
